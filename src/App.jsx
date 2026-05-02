@@ -1,273 +1,167 @@
-import { useState, useEffect, useRef } from "react";
-import { motion } from "framer-motion";
+import { useState, useEffect } from "react";
 
-// 🔥 Firebase
-import { initializeApp } from "firebase/app";
-import {
-  getFirestore,
-  collection,
-  addDoc,
-  query,
-  orderBy,
-  limit,
-  getDocs,
-} from "firebase/firestore";
+const questions = [
+  { q: "2 + 2 = ?", a: ["3", "4", "5"], correct: 1 },
+  { q: "3 × 3 = ?", a: ["6", "9", "12"], correct: 1 }
+];
 
-// ⚠️ ضع بياناتك هنا لاحقًا
-const firebaseConfig = {
-  apiKey: "YOUR_KEY",
-  authDomain: "YOUR_DOMAIN",
-  projectId: "YOUR_PROJECT_ID",
-};
-
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
-
-export default function Game() {
+export default function App() {
   const [screen, setScreen] = useState("start");
-  const [name, setName] = useState("");
-  const [level, setLevel] = useState(1);
   const [score, setScore] = useState(0);
-  const [qIndex, setQIndex] = useState(0);
-  const [time, setTime] = useState(10);
-  const [leaderboard, setLeaderboard] = useState([]);
-  const [unlocked, setUnlocked] = useState({ 1: true, 2: false, 3: false });
+  const [i, setI] = useState(0);
+  const [msg, setMsg] = useState("");
 
-  const audio = useRef({});
+  // 🔊 sounds
+  const correctSound = new Audio("/sounds/correct.mp3");
+  const wrongSound = new Audio("/sounds/wrong.mp3");
 
-  // 🎵 أصوات
-  const SFX = {
-    click: "/sounds/click.mp3",
-    correct: "/sounds/correct.mp3",
-    wrong: "/sounds/wrong.mp3",
-    win: "/sounds/win.mp3",
-  };
-
-  // ❓ أسئلة
-  const questions = {
-    1: [
-      { q: "5 + 3 = ?", options: [6, 7, 8, 9], answer: 8 },
-      { q: "2 + 2 = ?", options: [3, 4, 5, 6], answer: 4 },
-    ],
-    2: [
-      { q: "10 - 3 = ?", options: [5, 6, 7, 8], answer: 7 },
-      { q: "6 x 2 = ?", options: [10, 11, 12, 13], answer: 12 },
-    ],
-    3: [
-      { q: "12 / 3 = ?", options: [2, 3, 4, 5], answer: 4 },
-      { q: "9 x 3 = ?", options: [26, 27, 28, 29], answer: 27 },
-    ],
-  };
-
-  // 🔊 تحميل الأصوات
-  useEffect(() => {
-    Object.keys(SFX).forEach((k) => {
-      audio.current[k] = new Audio(SFX[k]);
-    });
-    loadLeaderboard();
-  }, []);
-
-  const play = (k) => {
-    const a = audio.current[k];
-    if (a) {
-      a.currentTime = 0;
-      a.play();
-    }
-  };
-
-  // 🏆 تحميل leaderboard
-  const loadLeaderboard = async () => {
-    try {
-      const q = query(
-        collection(db, "leaderboard"),
-        orderBy("score", "desc"),
-        limit(5)
-      );
-      const snap = await getDocs(q);
-      let data = [];
-      snap.forEach((doc) => data.push(doc.data()));
-      setLeaderboard(data);
-    } catch (e) {
-      console.log("Firebase not ready");
-    }
-  };
-
-  // 💾 حفظ النتيجة
-  const saveLeaderboard = async (entry) => {
-    try {
-      await addDoc(collection(db, "leaderboard"), entry);
-      loadLeaderboard();
-    } catch (e) {
-      console.log("Firebase not ready");
-    }
-  };
-
-  // ▶️ بدء المستوى
-  const startLevel = (lvl) => {
-    play("click");
-    setLevel(lvl);
-    setScore(0);
-    setQIndex(0);
-    setTime(10);
-    setScreen("game");
-  };
-
-  // ⏱️ مؤقت
-  useEffect(() => {
-    if (screen !== "game") return;
-
-    if (time === 0) {
-      next();
-      return;
-    }
-
-    const t = setTimeout(() => setTime(time - 1), 1000);
-    return () => clearTimeout(t);
-  }, [time, screen]);
-
-  // ➡️ السؤال التالي
-  const next = () => {
-    if (qIndex + 1 < questions[level].length) {
-      setQIndex(qIndex + 1);
-      setTime(10);
+  const answer = (idx) => {
+    if (idx === questions[i].correct) {
+      correctSound.play();
+      setScore(score + 10);
+      setMsg("👏 ممتاز!");
     } else {
-      finishLevel();
+      wrongSound.play();
+      setMsg("❌ حاول مرة أخرى");
     }
+
+    setTimeout(() => {
+      setMsg("");
+      if (i + 1 < questions.length) {
+        setI(i + 1);
+      } else {
+        setScreen("wheel");
+      }
+    }, 800);
   };
 
-  // ✅ إجابة
-  const answer = (opt) => {
-    if (opt === questions[level][qIndex].answer) {
-      setScore((s) => s + 1);
-      play("correct");
-    } else {
-      play("wrong");
-    }
-    next();
+  // 🎡 Wheel
+  const [deg, setDeg] = useState(0);
+  const rewards = ["+10", "+20", "0", "⭐"];
+
+  const spin = () => {
+    const d = Math.floor(Math.random() * 360) + 720;
+    setDeg(d);
+
+    setTimeout(() => {
+      const r = rewards[Math.floor(Math.random() * rewards.length)];
+      if (r === "+10") setScore((s) => s + 10);
+      if (r === "+20") setScore((s) => s + 20);
+      setScreen("result");
+    }, 2000);
   };
 
-  // 🏁 نهاية المستوى
-  const finishLevel = () => {
-    let percentage = Math.round(
-      (score / questions[level].length) * 100
-    );
+  // 🏅 Badge
+  let badge = "Beginner";
+  if (score >= 20) badge = "Pro 🏅";
+  if (score >= 40) badge = "Master 👑";
+  if (score >= 60) badge = "Legend 🔥";
 
-    if (level === 1 && percentage >= 70) {
-      setUnlocked((u) => ({ ...u, 2: true }));
-    }
-
-    if (level === 2 && percentage >= 75) {
-      setUnlocked((u) => ({ ...u, 3: true }));
-    }
-
-    saveLeaderboard({ name, score: percentage });
-
-    if (percentage >= 70) play("win");
-
-    setScreen("result");
-  };
-
-  const q = questions[level][qIndex];
-
-  // 🎨 الواجهات
   return (
-    <div className="p-6 text-center">
+    <div style={{
+      minHeight: "100vh",
+      background: "linear-gradient(135deg,#eef2ff,#dbeafe)",
+      display: "flex",
+      justifyContent: "center",
+      alignItems: "center",
+      fontFamily: "Arial"
+    }}>
 
-      {screen === "start" && (
-        <div>
-          <h1 className="text-3xl mb-4">🎮 تحدي الذكي</h1>
-          <input
-            placeholder="اسمك"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="border p-2"
-          />
-          <br />
-          <button
-            onClick={() => setScreen("menu")}
-            className="mt-4 p-2 bg-blue-500 text-white"
-          >
-            ابدأ
-          </button>
-        </div>
-      )}
+      <div style={{
+        background: "rgba(255,255,255,0.8)",
+        backdropFilter: "blur(10px)",
+        padding: "30px",
+        borderRadius: "20px",
+        width: "90%",
+        maxWidth: "400px",
+        textAlign: "center",
+        boxShadow: "0 10px 30px rgba(0,0,0,0.1)"
+      }}>
 
-      {screen === "menu" && (
-        <div>
-          <h2>اختر المستوى</h2>
+        {/* START */}
+        {screen === "start" && (
+          <>
+            <h1>🎮 Smart Game</h1>
+            <img src="/character.png" style={{
+              width: "100px",
+              animation: "float 2s infinite"
+            }} />
+            <button onClick={() => setScreen("game")}>Start</button>
+          </>
+        )}
 
-          {[1, 2, 3].map((lvl) => (
-            <button
-              key={lvl}
-              disabled={!unlocked[lvl]}
-              onClick={() => startLevel(lvl)}
-              className="block m-2 p-2 bg-green-500 text-white"
-            >
-              Level {lvl}
+        {/* GAME */}
+        {screen === "game" && (
+          <>
+            <h2>{questions[i].q}</h2>
+
+            {questions[i].a.map((a, idx) => (
+              <button key={idx} onClick={() => answer(idx)}>
+                {a}
+              </button>
+            ))}
+
+            <p>{msg}</p>
+          </>
+        )}
+
+        {/* WHEEL */}
+        {screen === "wheel" && (
+          <>
+            <h2>🎡 Spin</h2>
+
+            <div style={{
+              width: "150px",
+              height: "150px",
+              borderRadius: "50%",
+              border: "5px solid black",
+              margin: "20px auto",
+              transform: `rotate(${deg}deg)`,
+              transition: "2s"
+            }} />
+
+            <button onClick={spin}>Spin</button>
+          </>
+        )}
+
+        {/* RESULT */}
+        {screen === "result" && (
+          <>
+            <h2>🎉 Score: {score}</h2>
+            <h3>{badge}</h3>
+            <button onClick={() => window.location.reload()}>
+              Play Again
             </button>
-          ))}
+          </>
+        )}
 
-          <button
-            onClick={() => {
-              loadLeaderboard();
-              setScreen("leaderboard");
-            }}
-            className="mt-4 p-2 bg-purple-500 text-white"
-          >
-            🏆 لوحة الشرف
-          </button>
-        </div>
-      )}
+      </div>
 
-      {screen === "game" && q && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          <h2>{q.q}</h2>
-          <p>⏱ {time}</p>
+      <style>
+        {`
+        button {
+          display:block;
+          width:100%;
+          margin:10px 0;
+          padding:10px;
+          border:none;
+          border-radius:10px;
+          background:#4f46e5;
+          color:white;
+          cursor:pointer;
+        }
 
-          {q.options.map((o) => (
-            <button
-              key={o}
-              onClick={() => answer(o)}
-              className="block m-2 p-2 bg-gray-200"
-            >
-              {o}
-            </button>
-          ))}
-        </motion.div>
-      )}
+        button:hover {
+          background:#3730a3;
+        }
 
-      {screen === "leaderboard" && (
-        <div>
-          <h2>🏆 أفضل اللاعبين</h2>
-          {leaderboard.map((p, i) => (
-            <p key={i}>
-              {p.name} - {p.score}%
-            </p>
-          ))}
-          <button
-            onClick={() => setScreen("menu")}
-            className="mt-4 p-2 bg-blue-500 text-white"
-          >
-            رجوع
-          </button>
-        </div>
-      )}
-
-      {screen === "result" && (
-        <div>
-          <h2>🎯 نتيجتك</h2>
-          <p>
-            {Math.round((score / questions[level].length) * 100)}%
-          </p>
-
-          <button
-            onClick={() => setScreen("menu")}
-            className="mt-4 p-2 bg-blue-500 text-white"
-          >
-            رجوع
-          </button>
-        </div>
-      )}
+        @keyframes float {
+          0%{transform:translateY(0)}
+          50%{transform:translateY(-10px)}
+          100%{transform:translateY(0)}
+        }
+        `}
+      </style>
 
     </div>
   );
